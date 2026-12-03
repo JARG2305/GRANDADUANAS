@@ -520,7 +520,7 @@
                         <!-- LÍNEA -->
                         <div class="relative">
                             <label class="block text-xs font-semibold text-slate-600 mb-1">Línea</label>
-                            <input type="text" id="linea" autocomplete="off" oninput="sincronizarNaviera()" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" placeholder="Seleccione o escriba...">
+                            <input type="text" id="linea" autocomplete="off" oninput="sincronizarNaviera()" onchange="sincronizarNaviera()" onblur="sincronizarNaviera()" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" placeholder="Seleccione o escriba...">
                             <div id="dropdown_linea" class="custom-dropdown-list"></div>
                         </div>
 
@@ -1687,10 +1687,11 @@
         };
 
         window.sincronizarNaviera = function() {
-            const lineaVal = document.getElementById("linea") ? document.getElementById("linea").value : "";
-            const navieraEl = document.getElementById("naviera");
-            if (navieraEl) navieraEl.value = lineaVal;
-        };
+    const lineaEl = document.getElementById("linea");
+    const navieraEl = document.getElementById("naviera");
+    if (!lineaEl || !navieraEl) return;
+    navieraEl.value = lineaEl.value;
+};
 
 	function tieneValor(v) {
     return v !== undefined && v !== null && String(v).trim() !== "";
@@ -1749,6 +1750,7 @@ function validarSecuenciaWeb(actual, propuestos) {
             const record = {};
             fieldsList.forEach(f => { record[f] = document.getElementById(f)?.value.trim() || ""; });
             record.proveedor = document.getElementById("proveedor")?.value.trim() || "S/N";
+            record.naviera = record.linea || document.getElementById("naviera")?.value.trim() || "";
 
             const expedienteOriginal = idVal ? (allRecords.find(r => r.id === idVal) || {}) : {};
             const errorSecuencia = validarSecuenciaWeb(expedienteOriginal, record);
@@ -2102,6 +2104,9 @@ function validarSecuenciaWeb(actual, propuestos) {
                 input.value = record[f] || "";
             }
         });
+        if (record?.linea) {
+            window.sincronizarNaviera();
+        }
         if (typeof toggleFechaPermisologia === 'function') toggleFechaPermisologia();
     } else {
         title.innerText = "Registrar Nuevo Exp";
@@ -2112,6 +2117,9 @@ function validarSecuenciaWeb(actual, propuestos) {
     // 📌 Activamos el autoformato en los inputs de fecha al abrir el modal
     window.configurarAutoFormatoFechas();
 };
+```[cite: 2]
+
+Con eso ya queda todo listo en `index (7).html`[cite: 2]. Guarda el archivo, recarga la aplicación y pruébalo; cualquier detalle que notes me dices.
 
 window.closeModal = function() {
     const modal = document.getElementById("expModal");
