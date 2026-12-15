@@ -1216,12 +1216,12 @@ async function procesarComandoLogistica(textoMensaje) {
             } else {
                 return `✅ *¡FECHA ACTUALIZADA CON ÉXITO!* 🚀\n\n📂 Exp: *${expedienteEncontrado.numExpediente}*\n👤 Cliente: *${expedienteEncontrado.cliente}*\n📦 B/L: *${expedienteEncontrado.bl}*\n⚙️ Campo: *${nombreCampoLegible}*\n📅 Fecha Actualizada: *${formatearFechaDDMMYYYY(valorNuevo)}*`;
             }
-        } else {
+       } else {
             return `❌ Error al actualizar en Firestore.`;
         }
+    }
 
     return null;
-};
 }
 
 // ==========================================
@@ -1445,7 +1445,36 @@ app.post('/api/enviar-correo-cliente', async (req, res) => {
     }
 });
 
+app.get('/api/alertas', async (req, res) => {
+    try {
+        const alertas = await generarListaAlertasSistema();
+        res.json({ success: true, alertas });
+    } catch (error) {
+        console.error("❌ Error en GET /api/alertas:", error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
 
+app.post('/api/alertas/forzar', async (req, res) => {
+    try {
+        const { canales } = req.body; 
+        const listaFinalOrdenada = await generarListaAlertasSistema();
+        if (listaFinalOrdenada.length === 0) {
+            return res.json({ success: false, message: "No hay alertas activas." });
+        }
+
+        let canalesActivos = {
+            whatsapp: Boolean(canales?.whatsapp && whatsappClientReady && sock),
+            telegram: Boolean(canales?.telegram && TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID)
+        };
+
+        await enviarAlertaMulticanal(listaFinalOrdenada, "REPORTE FORZADO MANUAL (ORDENADO POR ETA)", canalesActivos);
+        res.json({ success: true, message: "Alertas forzadas y enviadas con éxito.", canalesUtilizados: canalesActivos });
+    } catch (error) {
+        console.error("❌ Error al forzar alertas:", error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
 
 app.post('/api/alertas/forzar', async (req, res) => {
     try {
