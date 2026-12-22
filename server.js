@@ -1653,6 +1653,38 @@ function sumarDiasHabiles(fechaObj, dias) {
     }
     return d;
 }
+function formatearFechaDDMMYYYYSlash(dateObj) {
+    if (!dateObj || isNaN(dateObj.getTime())) return "";
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const a = dateObj.getFullYear();
+    return `${d}/${m}/${a}`;
+}
+
+function calcularVentanaDiasLibres(fechaBaseRaw, diasLibresRaw, modoConteo = "calendario") {
+    const fechaInicio = parseFechaLocalServidor(fechaBaseRaw);
+    const diasLibres = parseInt(diasLibresRaw, 10);
+
+    if (!fechaInicio || isNaN(diasLibres) || diasLibres <= 0) {
+        return null;
+    }
+
+    // Día 1 de libre es la fecha base (si prefieres que empiece al día siguiente, cambia el offset)
+    const fechaFin = modoConteo === "habiles"
+        ? sumarDiasHabiles(fechaInicio, Math.max(diasLibres - 1, 0))
+        : new Date(fechaInicio.getFullYear(), fechaInicio.getMonth(), fechaInicio.getDate() + (diasLibres - 1));
+
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const diffDias = Math.round((fechaFin - hoy) / (1000 * 60 * 60 * 24));
+
+    return {
+        inicioStr: formatearFechaDDMMYYYYSlash(fechaInicio),
+        finStr: formatearFechaDDMMYYYYSlash(fechaFin),
+        fechaFin,
+        diasRestantes: diffDias // >= 0: días restantes (0 = vence hoy); < 0: días vencidos
+    };
+}
 
 // ==========================================
 // TAREAS PROGRAMADAS (CRON)
