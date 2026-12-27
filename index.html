@@ -2954,16 +2954,6 @@ window.calcularCulminacionDiasLibresNaviera = function() {
             : "";
     }
 };
-function construirMensajeWhatsAppWeb(titulo, alertas) {
-    const encabezado = `🚨 *${titulo}* (${alertas.length})\n\n`;
-    const cuerpo = alertas.map((a, i) => `${i + 1}. ${a}`).join("\n");
-    return `${encabezado}${cuerpo}`.trim();
-}
-
-function abrirSelectorPersonaWhatsAppWeb(texto) {
-    const url = `https://web.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-}
 
 window.enviarWhatsAppPestanaActual = function() {
     const alertas = obtenerTextosAlertasWeb(true);
