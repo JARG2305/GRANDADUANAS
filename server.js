@@ -802,20 +802,22 @@ async function procesarComandoLogistica(textoMensaje) {
         return `🤖 *GUÍA DE COMANDOS - LOGISTATUS PRO* 🤖\n\n` +
                `🚨 *1. Alertas Activas*\n• *"alertas activas"* | *"alerta sistema"*\n\n` +
                `📊 *2. Resumen*\n• *"resumen exp"*\n\n` +
-               `✅ *3. Indicadores (Sí / No)*\n` +
+               `📄 *3. Registro DAI (+15 días)*\n` +
+               `• *"Registro DAI exp 26-030 27/12/2026"* | *"DAI [Exp o BL] [DD/MM/AAAA]"* | *"borrar dai [Exp o BL]"*\n\n` +
+               `✅ *4. Indicadores (Sí / No)*\n` +
                `• *"Retirado bl [Exp o BL]"* | *"Valorado [Exp o BL]"* | *"Factura recibida [Exp o BL]"* | *"Prevaloración enviada [Exp o BL]"*\n\n` +
-               `🎨 *4. Canal Aduanero*\n` +
+               `🎨 *5. Canal Aduanero*\n` +
                `• *"Canal [Exp o BL] verde"*, *"amarillo"*, *"rojo"*\n\n` +
-               `👤 *5. Funcionario*\n` +
+               `👤 *6. Funcionario*\n` +
                `• *"Funcionario exp 26-030 [Nombre]"*\n\n` +
-               `✏️ *6. Fechas (Evaluando Secuencia Estricta)*\n` +
+               `✏️ *7. Fechas (Evaluando Secuencia Estricta)*\n` +
                `• *"Llegada [Exp o BL] al..."* ➔ *Requiere ETA*\n` +
                `• *"Acta / Recibido acta [Exp o BL] al..."* ➔ *Requiere Llegada*\n` +
                `• *"Transmitido / Transmisión [Exp o BL] al..."* ➔ *Requiere Acta*\n` +
                `• *"Reconocido [Exp o BL] al..."* ➔ *Requiere Transmisión*\n` +
                `• *"Validado [Exp o BL] al..."* ➔ *Requiere Reconocimiento*\n` +
                `• *"Despachado [Exp o BL] al..."* ➔ *Requiere Validación*`;
-    }
+        }
 
     const palabrasAlertas = ['alertas', 'alerta', 'activas', 'exp', 'expedientes', 'sistema', 'urgentes', 'vencimientos'];
     const coincidenciasAlertas = palabrasEnMensaje.filter(p => palabrasAlertas.includes(p)).length;
@@ -1103,29 +1105,28 @@ async function procesarComandoLogistica(textoMensaje) {
         const camposActualizados = { ...expedienteEncontrado.fields };
         camposActualizados[campoAModificar] = { stringValue: valorNuevo };
 
-        // Si actualizas por comando en el servidor:
         if (campoAModificar === "recibida_acta_recepcion") {
             camposActualizados["recibida_acta_recepcion"] = { stringValue: valorNuevo };
-            camposActualizados["recibida_acta_recepcion_almacen"] = { stringValue: valorNuevo }; // <-- Para que el bot también lo duplique
+            camposActualizados["recibida_acta_recepcion_almacen"] = { stringValue: valorNuevo };
         }
 
-        // 📌 Cálculo automático de los 15 días de la DAI si se actualiza por comando
         if (campoAModificar === "fecha_registro_dai") {
-            const p = valorNuevo.split('/');
-            if (p.length === 3) {
-                let fechaDaiObj = new Date(parseInt(p[2], 10), parseInt(p[1], 10) - 1, parseInt(p[0], 10));
-                if (!isNaN(fechaDaiObj.getTime())) {
-                    fechaDaiObj.setDate(fechaDaiObj.getDate() + 15);
-                    let d = String(fechaDaiObj.getDate()).padStart(2, '0');
-                    let m = String(fechaDaiObj.getMonth() + 1).padStart(2, '0');
-                    let a = fechaDaiObj.getFullYear();
-                    let vencimientoCalculado = `${d}/${m}/${a}`;
-                    
-                    camposActualizados["vencimiento_dai"] = { stringValue: vencimientoCalculado };
+            if (!valorNuevo) {
+                camposActualizados["vencimiento_dai"] = { stringValue: "" };
+            } else {
+                const dDai = parseFechaLocalServidor(valorNuevo);
+                if (dDai && !isNaN(dDai.getTime())) {
+                    const fDaiFmt = formatearFechaDDMMYYYYSlash(dDai);
+                    valorNuevo = fDaiFmt;
+                    camposActualizados["fecha_registro_dai"] = { stringValue: fDaiFmt };
+
+                    const vencObj = new Date(dDai.getFullYear(), dDai.getMonth(), dDai.getDate() + 15);
+                    camposActualizados["vencimiento_dai"] = { stringValue: formatearFechaDDMMYYYYSlash(vencObj) };
                 }
             }
         }
 
+             
         // 📌 DEFINICIÓN DINÁMICA DE LA URL Y EL PATCH PARA FIRESTORE
         let fieldPathsQuery = `updateMask.fieldPaths=${campoAModificar}`;
         
@@ -1349,26 +1350,26 @@ app.post('/api/configuracion/destinatarios', async (req, res) => {
 app.post('/api/forzar-correo-manual', async (req, res) => {
     try {
         const { destinatario, razonSocial, expedientesData } = req.body;
-        
+
         if (!destinatario) {
             return res.status(400).json({ success: false, message: "El destinatario es obligatorio." });
         }
 
-        // Generamos el buffer exactamente con el mismo diseño del descargable
         const excelBuffer = generarExcelConsolidadoBuffer(expedientesData);
         const base64Data = excelBuffer ? excelBuffer.toString('base64') : null;
 
         const asunto = `Reporte Consolidado de Estatus - Logistatus Pro (Forzado/Manual)`;
         const mensaje = `Estimado/a ${razonSocial || 'Cliente'},\n\nAdjunto encontrará el reporte consolidado de estatus con el diseño y formato oficial.\n\nLogistatus Pro`;
 
-        // Enviamos a través del conector de Google Apps Script pasando el Base64 estilizado
-        const resultado = await enviarCorreoConGoogleScriptDinamico(correoCliente, asunto, cuerpoCorreo, excelBufferCliente);
+        // Reemplaza la llamada vieja por esta:
+        const resultado = await enviarCorreoConGoogleScriptDinamico(destinatario, asunto, mensaje, expedientesData);
         res.json(resultado);
     } catch (err) {
         console.error("❌ Error en /api/forzar-correo-manual:", err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
+
 
 // Ruta unificada para el botón web de Excel
 app.post('/api/enviar-excel-correo', async (req, res) => {
@@ -1451,27 +1452,6 @@ app.get('/api/alertas', async (req, res) => {
         res.json({ success: true, alertas });
     } catch (error) {
         console.error("❌ Error en GET /api/alertas:", error);
-        res.status(500).json({ success: false, message: error.message });
-    }
-});
-
-app.post('/api/alertas/forzar', async (req, res) => {
-    try {
-        const { canales } = req.body; 
-        const listaFinalOrdenada = await generarListaAlertasSistema();
-        if (listaFinalOrdenada.length === 0) {
-            return res.json({ success: false, message: "No hay alertas activas." });
-        }
-
-        let canalesActivos = {
-            whatsapp: Boolean(canales?.whatsapp && whatsappClientReady && sock),
-            telegram: Boolean(canales?.telegram && TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID)
-        };
-
-        await enviarAlertaMulticanal(listaFinalOrdenada, "REPORTE FORZADO MANUAL (ORDENADO POR ETA)", canalesActivos);
-        res.json({ success: true, message: "Alertas forzadas y enviadas con éxito.", canalesUtilizados: canalesActivos });
-    } catch (error) {
-        console.error("❌ Error al forzar alertas:", error);
         res.status(500).json({ success: false, message: error.message });
     }
 });
