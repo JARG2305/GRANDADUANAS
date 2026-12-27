@@ -1085,70 +1085,133 @@
             renderizarAlertasSistema(data);
         }
 
-        function renderizarAlertasSistema(data) {
-    const container = document.getElementById("alertsContainer");
-    if (!container) return;
-    container.innerHTML = "";
+	function fmtFechaDate(d) {
+    if (!d || !(d instanceof Date) || isNaN(d.getTime())) return "";
+    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+}
 
-    let activeData = data.filter(r => !esHistoricoArchivado(r) && !Boolean(r.despacho));
-    let alertasEta = [];
-    let alertasOp = [];
-    let alertasAlm = [];
+function sumarDiasHabilesWeb(fechaObj, dias) {
+    const d = new Date(fechaObj.getTime());
+    let count = 0;
+    while (count < dias) {
+        d.setDate(d.getDate() + 1);
+        const dow = d.getDay();
+        if (dow !== 0 && dow !== 6) count++;
+    }
+    return d;
+}
 
-    let hoy = new Date();
-    hoy.setHours(0,0,0,0);
+function calcularAlertasSistema(data) {
+    const alertasEta = [];
+    const alertasOp = [];
+    const alertasAlm = [];
+
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+
+    const activeData = (data || []).filter(r => !esHistoricoArchivado(r) && !Boolean(r.despacho));
 
     activeData.forEach(r => {
-        // 1. Alertas de Plazo de 5 Días Hábiles
-        const modoBrutoWeb = (r.modo_transporte || "").toLowerCase().trim();
-        const esAereoWeb = modoBrutoWeb.includes("aéreo") || modoBrutoWeb.includes("aereo");
-        const fechaBaseWebRaw = esAereoWeb ? r.fecha_llegada : r.recibida_acta_recepcion;
-        let dBaseWebObj = parseFechaLocal(fechaBaseWebRaw);
-        const hasTransmisionWeb = Boolean(r.fecha_transmision && r.fecha_transmision.trim() !== "");
+        const expName = r.num_expediente || "S/N";
+        const clientName = r.cliente || "S/C";
+        const modoBruto = String(r.modo_transporte || "").toLowerCase().trim();
+        const esAereo = modoBruto.includes("aéreo") || modoBruto.includes("aereo");
 
-        if (dBaseWebObj && !hasTransmisionWeb) {
-            let fechaLimiteWeb = (function(fecha, dias) {
-                let d = new Date(fecha);
-                let count = 0;
-                while (count < dias) {
-                    d.setDate(d.getDate() + 1);
-                    let day = d.getDay();
-                    if (day !== 0 && day !== 6) count++;
+        const hasLlegada = Boolean(r.fecha_llegada && String(r.fecha_llegada).trim() !== "");
+        const hasTransmision = Boolean(r.fecha_transmision && String(r.fecha_transmision).trim() !== "");
+
+        // 1. Alertas ETA + Estado DAI (+15 días)
+        const dEta = parseFechaLocal(r.eta_la_guaira);
+        if (!hasLlegada && dEta) {
+            const diffEta = Math.round((dEta - hoy) / (1000 * 60 * 60 * 24));
+            if (diffEta >= 0 && diffEta <= 5) {
+                const diasTxt = diffEta === 0 ? "¡LLEGA HOY!" : `Faltan ${diffEta}d`;
+                const destinoTxt = esAereo ? "ETA Maiquetía" : "ETA La Guaira";
+                const etaFmt = formatearFechaDDMMYYYY(r.eta_la_guaira);
+
+                let estadoDaiTxt = "DAI: ⚠️ FALTA REGISTRAR DAI";
+                const hasDai = Boolean(r.fecha_registro_dai && String(r.fecha_registro_dai).trim() !== "");
+                if (hasDai) {
+                    const daiFmt = formatearFechaDDMMYYYY(r.fecha_registro_dai);
+                    const dVencDai = parseFechaLocal(r.vencimiento_dai);
+                    if (dVencDai) {
+                        const vencFmt = formatearFechaDDMMYYYY(r.vencimiento_dai);
+                        if (dVencDai < hoy) {
+                            estadoDaiTxt = `DAI (${daiFmt}) - 🚨 VENCIDA (${vencFmt})`;
+                        } else if (dVencDai < dEta) {
+                            estadoDaiTxt = `DAI (${daiFmt}) - ⚠️ VENCE ANTES DE ETA (${vencFmt})`;
+                        } else {
+                            estadoDaiTxt = `DAI (${daiFmt}) - ✅ Vigente (${vencFmt})`;
+                        }
+                    } else {
+                        estadoDaiTxt = `DAI (${daiFmt}) - Registrada`;
+                    }
                 }
-                return d;
-            })(dBaseWebObj, 5);
 
-            let diffWeb = Math.round((fechaLimiteWeb - hoy) / (1000 * 60 * 60 * 24));
-
-            if (diffWeb <= 2) {
-                let estadoTxt = diffWeb < 0 ? `Vencido hace ${Math.abs(diffWeb)}d` : (diffWeb === 0 ? "Vence HOY" : `Vence en ${diffWeb}d`);
-                let viaTxt = esAereoWeb ? "Aéreo (Llegada)" : "Marítimo (Acta)";
-                alertasOp.push(`Exp ${r.num_expediente} (${r.cliente}) - Plazo 5 días hábiles [${viaTxt}]: ${estadoTxt} (Límite: ${formatearFechaDDMMYYYY(fechaLimiteWeb)})`);
+                alertasEta.push(`Exp ${expName} (${clientName}) - ${destinoTxt}: ${etaFmt} (${diasTxt}) | ${estadoDaiTxt}`);
             }
         }
-        
-        // 2. Alertas Operativas (Permisología)
-        if (r.permisologia === 'Sí Aplica / Pendiente') {
-            alertasOp.push(`Exp ${r.num_expediente} (${r.cliente}) - Permisología pendiente de aprobación.`);
+
+        // 2. DAI por vencer / vencida (mientras no haya llegada)
+        const dVencDaiGlobal = parseFechaLocal(r.vencimiento_dai);
+        if (!hasLlegada && dVencDaiGlobal) {
+            const diffVenc = Math.round((dVencDaiGlobal - hoy) / (1000 * 60 * 60 * 24));
+            const vencFmt = formatearFechaDDMMYYYY(r.vencimiento_dai);
+            if (diffVenc < 0) {
+                alertasOp.push(`Exp ${expName} (${clientName}) - 🚨 DAI VENCIDA / Art. 177 LOA (${vencFmt}, hace ${Math.abs(diffVenc)}d)`);
+            } else if (diffVenc <= 5) {
+                const txtVenc = diffVenc === 0 ? "¡VENCE HOY!" : `Faltan ${diffVenc}d`;
+                alertasOp.push(`Exp ${expName} (${clientName}) - ⚠️ DAI POR VENCER (${vencFmt}, ${txtVenc})`);
+            }
         }
-        
-        // 3. Alertas de Almacén / Demoras
+
+        // 3. Plazo de 5 días hábiles
+        const fechaBaseRaw = esAereo ? r.fecha_llegada : r.recibida_acta_recepcion;
+        const dBaseObj = parseFechaLocal(fechaBaseRaw);
+        if (dBaseObj && !hasTransmision) {
+            const fechaLimite = sumarDiasHabilesWeb(dBaseObj, 5);
+            const diffPlazo = Math.round((fechaLimite - hoy) / (1000 * 60 * 60 * 24));
+            if (diffPlazo <= 2) {
+                const estadoTxt = diffPlazo < 0 ? `Vencido hace ${Math.abs(diffPlazo)}d` : (diffPlazo === 0 ? "Vence HOY" : `Vence en ${diffPlazo}d`);
+                const viaTxt = esAereo ? "Aéreo (Llegada)" : "Marítimo (Acta)";
+                alertasOp.push(`Exp ${expName} (${clientName}) - Plazo 5 días hábiles [${viaTxt}]: ${estadoTxt} (Límite: ${fmtFechaDate(fechaLimite)})`);
+            }
+        }
+
+        // 4. Permisología pendiente
+        if (r.permisologia === "Sí Aplica / Pendiente") {
+            alertasOp.push(`Exp ${expName} (${clientName}) - Permisología pendiente de aprobación.`);
+        }
+
+        // 5. Almacén / Demoras
         if (r.culminacion_dias_libres) {
-            let fCulminacion = parseFechaLocal(r.culminacion_dias_libres);
+            const fCulminacion = parseFechaLocal(r.culminacion_dias_libres);
             if (fCulminacion) {
-                let diffAlm = Math.round((fCulminacion - hoy) / (1000 * 60 * 60 * 24));
+                const diffAlm = Math.round((fCulminacion - hoy) / (1000 * 60 * 60 * 24));
                 if (diffAlm <= 2) {
-                    alertasAlm.push(`Exp ${r.num_expediente} (${r.cliente}) - Vencimiento de días libres de almacén en ${diffAlm} days.`);
+                    alertasAlm.push(`Exp ${expName} (${clientName}) - Vencimiento de días libres de almacén en ${diffAlm} día(s).`);
                 }
             }
         }
     });
 
-    document.getElementById("count_alertasEta").innerText = alertasEta.length;
-    document.getElementById("count_alertasOp").innerText = alertasOp.length;
-    document.getElementById("count_alertasAlm").innerText = alertasAlm.length;
+    return { eta: alertasEta, operativas: alertasOp, almacen: alertasAlm };
+}
 
-    let listaActual = subTabAlertaActual === 'eta' ? alertasEta : (subTabAlertaActual === 'operativas' ? alertasOp : alertasAlm);
+function renderizarAlertasSistema(data) {
+    const container = document.getElementById("alertsContainer");
+    if (!container) return;
+    container.innerHTML = "";
+
+    const { eta, operativas, almacen } = calcularAlertasSistema(data);
+
+    document.getElementById("count_alertasEta").innerText = eta.length;
+    document.getElementById("count_alertasOp").innerText = operativas.length;
+    document.getElementById("count_alertasAlm").innerText = almacen.length;
+
+    const listaActual = subTabAlertaActual === "eta"
+        ? eta
+        : (subTabAlertaActual === "operativas" ? operativas : almacen);
 
     if (listaActual.length === 0) {
         container.innerHTML = `<p class="text-slate-400 py-2 text-center">No hay alertas activas en esta sección.</p>`;
@@ -1160,13 +1223,57 @@
         div.className = "p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-medium flex items-center justify-between shadow-xs";
         div.innerHTML = `
             <div class="flex items-center gap-2 text-xs">
-                <span class="text-base">⚠️</span> 
+                <span class="text-base">⚠️</span>
                 <span class="text-slate-700">${alerta}</span>
             </div>
         `;
         container.appendChild(div);
     });
 }
+
+function construirMensajeWhatsAppWeb(titulo, alertas) {
+    const encabezado = `🚨 *${titulo}* (${alertas.length})\n\n`;
+    const cuerpo = alertas.map((a, i) => `${i + 1}. ${a}`).join("\n");
+    return `${encabezado}${cuerpo}`.trim();
+}
+
+function abrirSelectorPersonaWhatsAppWeb(texto) {
+    const url = `https://web.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+window.enviarWhatsAppPestanaActual = function() {
+    const grupos = calcularAlertasSistema(allRecords);
+    const alertas = grupos[subTabAlertaActual] || [];
+    if (alertas.length === 0) {
+        alert("⚠️ No hay alertas en la pestaña actual para enviar.");
+        return;
+    }
+
+    const nombrePestana = subTabAlertaActual === "eta"
+        ? "ALERTAS ETA"
+        : (subTabAlertaActual === "operativas" ? "ALERTAS OPERATIVAS" : "VENCIMIENTO ALMACÉN Y DEMORAS");
+
+    const mensaje = construirMensajeWhatsAppWeb(`LOGISTATUS PRO - ${nombrePestana}`, alertas);
+    abrirSelectorPersonaWhatsAppWeb(mensaje);
+};
+
+window.enviarWhatsAppTodas = function() {
+    const grupos = calcularAlertasSistema(allRecords);
+    const todasLasAlertas = [
+        ...grupos.operativas.map(a => `[OP] ${a}`),
+        ...grupos.eta.map(a => `[ETA] ${a}`),
+        ...grupos.almacen.map(a => `[ALM] ${a}`)
+    ];
+
+    if (todasLasAlertas.length === 0) {
+        alert("⚠️ No hay alertas activas para enviar.");
+        return;
+    }
+
+    const mensaje = construirMensajeWhatsAppWeb("LOGISTATUS PRO - TODAS LAS ALERTAS ACTIVAS", todasLasAlertas);
+    abrirSelectorPersonaWhatsAppWeb(mensaje);
+};
 
         function getExpCategory(rec) {
             const hasDespacho = Boolean(rec.despacho && rec.despacho.trim() !== "");
@@ -2753,38 +2860,6 @@ function obtenerTextosAlertasWeb(soloPestanaActual) {
     return [];
 }
 
-window.enviarWhatsAppPestanaActual = async function() {
-    const alertas = obtenerTextosAlertasWeb(true);
-    if (alertas.length === 0) {
-        alert("⚠️ No hay alertas en la pestaña actual para enviar.");
-        return;
-    }
-    try {
-        const res = await fetch(`${BACKEND_URL}/api/alertas/forzar`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ canales: { whatsapp: true, telegram: false } })
-        });
-        const data = await res.json();
-        alert(data.success ? "✅ Enviado por WhatsApp." : "⚠️ " + (data.message || "No se pudo enviar por WhatsApp."));
-    } catch (err) {
-        alert("❌ Error de red al enviar por WhatsApp.");
-    }
-};
-
-window.enviarWhatsAppTodas = async function() {
-    try {
-        const res = await fetch(`${BACKEND_URL}/api/alertas/forzar`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ canales: { whatsapp: true, telegram: false } })
-        });
-        const data = await res.json();
-        alert(data.success ? "✅ Todas las alertas activas enviadas por WhatsApp." : "⚠️ " + (data.message || "No se pudo enviar por WhatsApp."));
-    } catch (err) {
-        alert("❌ Error de red al enviar por WhatsApp.");
-    }
-};
 
 // ==========================================
 // 6. DESPLAZAMIENTO HORIZONTAL DE COLUMNAS
