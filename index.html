@@ -1124,8 +1124,10 @@ function calcularAlertasSistema(data) {
         const dEta = parseFechaLocal(r.eta_la_guaira);
         if (!hasLlegada && dEta) {
             const diffEta = Math.round((dEta - hoy) / (1000 * 60 * 60 * 24));
-            if (diffEta >= 0 && diffEta <= 5) {
-                const diasTxt = diffEta === 0 ? "¡LLEGA HOY!" : `Faltan ${diffEta}d`;
+            if (diffEta <= 5) {
+                const diasTxt = diffEta < 0
+                    ? `⚠️ ETA VENCIDA hace ${Math.abs(diffEta)}d (sin llegada)`
+                    : (diffEta === 0 ? "¡LLEGA HOY!" : `Faltan ${diffEta}d`);
                 const destinoTxt = esAereo ? "ETA Maiquetía" : "ETA La Guaira";
                 const etaFmt = formatearFechaDDMMYYYY(r.eta_la_guaira);
 
